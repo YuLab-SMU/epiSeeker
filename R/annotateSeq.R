@@ -21,6 +21,9 @@
 #' @param overlap one of 'TSS' or 'all', if overlap="all", then gene overlap with peak will be reported as nearest gene, no matter the overlap is at TSS region or not.
 #' @param verbose print message or not
 #' @param columns names of columns to be obtained from database
+#' @param assay optional declared assay of the peaks, e.g. "H3K4me3", "TF", "ATAC". When given,
+#'   [seqAssayQC()] compares the annotated peaks with ENCODE peak sets of that assay, warns
+#'   when they do not look like it, and keeps the result in `annoChecks(<result>)$assay`.
 #' @return data.frame or GRanges object with columns of:
 #'
 #' all columns provided by input.
@@ -84,7 +87,8 @@ annotateSeq <- function(peak,
                         ignoreDownstream = FALSE,
                         overlap = "TSS",
                         verbose = TRUE,
-                        columns = c("ENTREZID", "ENSEMBL", "SYMBOL", "GENENAME")) {
+                        columns = c("ENTREZID", "ENSEMBL", "SYMBOL", "GENENAME"),
+                        assay = NULL) {
     is_GRanges_of_TxDb <- FALSE
     if (is(TxDb, "GRanges")) {
         is_GRanges_of_TxDb <- TRUE
@@ -159,6 +163,7 @@ annotateSeq <- function(peak,
             Frequency = numeric(0)
         )
 
+        anno <- .set_anno_source(anno, TxDb, annoDb)
         return(new("csAnno",
             anno = anno,
             tssRegion = tssRegion,
@@ -195,17 +200,23 @@ annotateSeq <- function(peak,
     distance <- idx.dist$distance
 
     ## update peak, remove un-map peak if exists.
+    peak.in <- peak.gr
     peak.gr <- idx.dist$peak
 
-    n.dropped <- peakNum - length(peak.gr)
-    if (n.dropped > 0) {
-        warning(n.dropped, " of ", peakNum, " peaks were dropped, ",
-                "since no feature of 'TxDb' can be found for them. ",
-                "This usually happens for peaks located on contigs/scaffolds ",
-                "that carry no gene, or when the seqlevels style of the peaks ",
-                "does not match the one of 'TxDb'.",
-                call. = FALSE)
+    ## checks for silent errors (R/annoChecks.R): peaks dropped, and peaks on another genome
+    ## build than TxDb. They report and record; the annotation itself is unchanged.
+    dropped <- .anno_check_dropped(peak.in, peak.gr, TxDb, features)
+    if (dropped$n > 0) warning(.dropped_message(dropped), call. = FALSE)
+    ## the build check runs for a GRanges annotation too (custom TE or enhancer sets are where
+    ## coordinates of another build turn up); it needs the chromosome lengths of the GRanges
+    ## and only records (and notes) that it could not run when there are none
+    build <- NULL
+    if (length(peak.gr) > 0) {
+        ref_label <- if (is_GRanges_of_TxDb) "the annotation GRanges ('TxDb')" else "TxDb"
+        build <- .build_check(peak.gr, TxDb, features, ref_label = ref_label)
+        .report_build(build, ref_label)
     }
+    checks <- list(build = build, dropped = dropped)
 
     ## nothing left to annotate: report the most common cause instead of
     ## failing later on with an unrelated error (issue #238 of ChIPseeker)
@@ -409,6 +420,8 @@ annotateSeq <- function(peak,
         )
     }
 
+    peak.gr <- .set_anno_source(peak.gr, TxDb, annoDb)
+    S4Vectors::metadata(peak.gr)$annoChecks <- checks
     if (assignGenomicAnnotation) {
         res <- new("csAnno",
             anno = peak.gr,
@@ -427,6 +440,16 @@ annotateSeq <- function(peak,
             hasGenomicAnnotation = FALSE,
             peakNum = peakNum
         )
+    }
+
+    ## the declared assay against ENCODE peak sets of that assay (R/seqAssayQC.R)
+    if (!is.null(assay)) {
+        qc <- seqAssayQC(res, assay)
+        S4Vectors::metadata(res@anno)$annoChecks$assay <- qc
+        if (isFALSE(qc$consistent)) {
+            warning("The peaks do not look like ", qc$assay, ": ", paste(qc$reasons, collapse = "; "),
+                    ". Check the assay label of this file. Details: annoChecks()$assay.", call. = FALSE)
+        }
     }
 
     return(res)

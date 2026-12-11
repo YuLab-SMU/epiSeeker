@@ -2,20 +2,29 @@
 
 S3method(arrange,GRanges)
 S3method(as.data.frame,csAnno)
+S3method(as.data.frame,loopAnno)
 S3method(filter,GRanges)
 S3method(mutate,GRanges)
+S3method(print,seq_digest)
+S3method(print,seq_interpretation)
 S3method(rename,GRanges)
 S3method(subset,csAnno)
 export(.)
+export(annoChecks)
+export(annoSource)
+export(annotateGroups)
+export(annotateLoops)
 export(annotateSeq)
 export(as.GRanges)
 export(bmData)
 export(combine_csAnno)
+export(csAnnoList)
 export(downloadGEObedFiles)
 export(downloadGSMbedFiles)
 export(dropAnno)
 export(enrichAnnoOverlap)
 export(enrichPeakOverlap)
+export(fragmentsToGroups)
 export(getAnnoStat)
 export(getBioRegion)
 export(getBmMatrix)
@@ -27,9 +36,16 @@ export(getPromoters)
 export(getSampleFiles)
 export(getTagMatrix)
 export(grange2mt)
+export(groupInfo)
+export(linkPeaksToGenes)
 export(makeBmDataFromData)
 export(makeBmDataFromFiles)
+export(modControlPairs)
+export(modCooccurrence)
+export(modCooccurrenceTable)
+export(modReadMatrix)
 export(parse_peak)
+export(peaksToGroups)
 export(plotAnnoBar)
 export(plotAnnoPie)
 export(plotAnnoPie.csAnno)
@@ -37,19 +53,37 @@ export(plotBmProf)
 export(plotCov)
 export(plotDistToTSS)
 export(plotGeneTrack)
+export(plotLoopAnno)
+export(plotLoopLinks)
+export(plotLoopRegion)
+export(plotModReads)
 export(plotMotifProf)
 export(plotPeakHeatmap)
 export(plotPeakProf)
+export(plotSpatialGroups)
+export(readBedMethyl)
+export(readDMR)
+export(readFragments)
+export(readLoops)
+export(readModCalls)
 export(readPeakFile)
+export(readSpotPositions)
 export(rel)
+export(rewireLoops)
 export(seq2gene)
+export(seqAssayQC)
+export(seq_evidence_status)
 export(shuffle)
+export(summarizeModCalls)
 export(vennpie)
 export(vennplot)
 export(vennplot.peakfile)
 exportClasses(bmData)
 exportClasses(csAnno)
+exportClasses(csAnnoList)
+exportClasses(loopAnno)
 exportMethods(getBmMatrix)
+exportMethods(interpret)
 exportMethods(makeBmDataFromData)
 exportMethods(plotAnnoBar)
 exportMethods(plotAnnoPie)
@@ -61,6 +95,7 @@ import(GenomeInfoDb)
 import(GenomicRanges)
 import(IRanges)
 import(ggplot2)
+importClassesFrom(InteractionSet,GInteractions)
 importClassesFrom(SummarizedExperiment,RangedSummarizedExperiment)
 importFrom(AnnotationDbi,
   get,
@@ -96,19 +131,35 @@ importFrom(GenomicRanges,
   strand
 )
 importFrom(IRanges,
+  CharacterList,
   IRanges,
+  findOverlaps,
+  overlapsAny,
+  promoters,
   subsetByOverlaps
+)
+importFrom(InteractionSet,
+  GInteractions,
+  anchorIds,
+  makeGInteractionsFromGRangesPairs,
+  pairdist,
+  regions
 )
 importFrom(RSQLite,
   dbConnect,
   dbGetQuery
 )
 importFrom(S4Vectors,
+  "mcols<-",
+  "metadata<-",
+  DataFrame,
   SimpleList,
   head,
+  mcols,
   metadata,
   queryHits,
   runValue,
+  splitAsList,
   subjectHits,
   tail
 )
@@ -130,6 +181,7 @@ importFrom(bsseq,
   BSseq,
   pData
 )
+importFrom(clusterProfiler,interpret)
 importFrom(dplyr,
   arrange,
   filter,
@@ -152,12 +204,17 @@ importFrom(ggplot2,
   facet_grid,
   geom_bar,
   geom_blank,
+  geom_boxplot,
   geom_col,
   geom_curve,
   geom_hline,
   geom_line,
+  geom_path,
+  geom_point,
   geom_rect,
   geom_ribbon,
+  geom_segment,
+  geom_text,
   geom_tile,
   geom_vline,
   ggplot,
@@ -166,12 +223,14 @@ importFrom(ggplot2,
   labs,
   rel,
   scale_color_manual,
+  scale_colour_manual,
   scale_fill_brewer,
   scale_fill_distiller,
   scale_fill_gradient2,
   scale_fill_manual,
   scale_x_continuous,
   scale_y_continuous,
+  scale_y_log10,
   theme,
   theme_bw,
   theme_classic,

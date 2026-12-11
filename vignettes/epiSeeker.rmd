@@ -20,12 +20,29 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+```{=html}
+<style>
+.girafe text { font-family: 'Liberation Sans', Arial, Helvetica, sans-serif; }
+</style>
+```
 
 ```{r style, echo=FALSE, results='asis', message=FALSE}
+## Keep the vignette HTML small: the interactive (ggiraph) figures would embed
+## the Liberation web fonts (~8 MB of base64). They are dropped here; the CSS
+## above falls back to the metric-compatible Arial/Helvetica.
+render_light <- function(x, ...) {
+    if (inherits(x, "girafe")) {
+        x$dependencies <- Filter(function(d) !grepl("^liberation", d$name),
+                                 x$dependencies)
+    }
+    knitr::knit_print(x, ...)
+}
+
 knitr::opts_chunk$set(
     tidy = FALSE,
     warning = FALSE,
-    message = FALSE
+    message = FALSE,
+    render = render_light
 )
 
 library(yulab.utils)
@@ -109,7 +126,9 @@ peakAnno <- peakAnnoList[[4]]
 # Data profiling
 The datasets _CBX6_ and _CBX7_ in this vignettes were downloaded 
 from _GEO (GSE40740)_[@pemberton_genome-wide_2014] while _ARmo\_0M_, _ARmo\_1nM_ and _ARmo\_100nM_ were 
-downloaded from _GEO (GSE48308)_[@urbanucci_overexpression_2012] . 
+downloaded from _GEO (GSE48308)_[@urbanucci_overexpression_2012] .
+These peaks were published on hg19 and are shipped lifted to hg38 with the UCSC hg19ToHg38
+chain, matching the hg38 `TxDb` used throughout this vignette. 
 `r Biocpkg("ChIPseeker")` provides `readPeakFile` to load the peak and store in `GRanges` object.
 
 ```{r read-peak-file}
@@ -333,8 +352,8 @@ chromosome names are used we have to change the style of the chromosome names
 from *Ensembl* to *UCSC* in the example below.
 
 ```{r annotate-seq-edb, eval = FALSE}
-library(EnsDb.Hsapiens.v75)
-edb <- EnsDb.Hsapiens.v75
+library(EnsDb.Hsapiens.v86)
+edb <- EnsDb.Hsapiens.v86
 seqlevelsStyle(edb) <- "UCSC"
 
 peakAnno.edb <- annotateSeq(files[[4]],
@@ -438,34 +457,40 @@ library(ReactomePA)
 
 pathway1 <- enrichPathway(as.data.frame(peakAnno)$geneId)
 head(pathway1, 2)
-##                          ID        Description GeneRatio   BgRatio RichFactor
-## R-HSA-9830369 R-HSA-9830369 Kidney development    19/506  46/11214  0.4130435
-## R-HSA-9758941 R-HSA-9758941       Gastrulation    27/506 115/11214  0.2347826
-##               FoldEnrichment    zScore       pvalue     p.adjust       qvalue
-## R-HSA-9830369       9.153892 12.045870 2.601506e-14 2.796619e-11 2.760335e-11
-## R-HSA-9758941       5.203265  9.848629 8.375539e-13 4.501852e-10 4.443444e-10
-##                                                                                                                                                   geneID
-## R-HSA-9830369                                          2625/5076/7490/652/6495/2303/3975/6928/10736/5455/7849/3237/6092/2122/255743/2296/3400/28514/2138
-## R-HSA-9758941 5453/5692/5076/5080/7546/3169/652/5015/2303/5717/3975/2627/5714/344022/7849/5077/2637/7022/8320/7545/6657/4487/51176/2296/28514/2626/64321
-##               Count
-## R-HSA-9830369    19
-## R-HSA-9758941    27
+##                          ID                   Description GeneRatio  BgRatio
+## R-HSA-9830369 R-HSA-9830369            Kidney development    12/383 46/11287
+## R-HSA-9830674 R-HSA-9830674 Formation of the ureteric bud     7/383 21/11287
+##               RichFactor FoldEnrichment oddsRatio   zScore       pvalue
+## R-HSA-9830369  0.2608696       7.687819  10.34089 8.517997 2.690706e-08
+## R-HSA-9830674  0.3333333       9.823325  14.48138 7.584615 3.777616e-06
+##                   p.adjust       qvalue
+## R-HSA-9830369 2.757973e-05 2.757973e-05
+## R-HSA-9830674 1.936028e-03 1.936028e-03
+##                                                                      geneID
+## R-HSA-9830369 2625/5076/7490/652/6495/10736/5455/7849/3237/6092/2122/255743
+## R-HSA-9830674                          5076/652/6495/10736/3237/6092/255743
+##               Count SetSize DESize UniverseSize
+## R-HSA-9830369    12      46    383        11287
+## R-HSA-9830674     7      21    383        11287
 
 gene <- seq2gene(peak, tssRegion = c(-1000, 1000), flankDistance = 3000, TxDb = txdb)
 pathway2 <- enrichPathway(gene)
 head(pathway2, 2)
 ##                          ID        Description GeneRatio   BgRatio RichFactor
-## R-HSA-9830369 R-HSA-9830369 Kidney development    17/415  46/11214  0.3695652
-## R-HSA-9758941 R-HSA-9758941       Gastrulation    24/415 115/11214  0.2086957
-##               FoldEnrichment    zScore       pvalue     p.adjust       qvalue
-## R-HSA-9830369       9.986276 11.971929 2.162576e-13 2.175552e-10 2.114772e-10
-## R-HSA-9758941       5.639309  9.802874 3.528656e-12 1.774914e-09 1.725327e-09
-##                                                                                                                                    geneID
-## R-HSA-9830369                                      2625/5076/3227/652/6495/2303/3975/3237/6092/2122/255743/7490/6928/7849/5455/2296/28514
-## R-HSA-9758941 5453/5692/5076/7546/3169/652/2303/5717/3975/2627/5714/344022/2637/8320/7545/7020/2626/5080/5015/7849/51176/2296/64321/28514
-##               Count
-## R-HSA-9830369    17
-## R-HSA-9758941    24
+## R-HSA-9830369 R-HSA-9830369 Kidney development    13/395  46/11287  0.2826087
+## R-HSA-9758941 R-HSA-9758941       Gastrulation    18/395 115/11287  0.1565217
+##               FoldEnrichment oddsRatio   zScore       pvalue     p.adjust
+## R-HSA-9830369       8.075454 11.198398 9.156838 3.456879e-09 3.508733e-06
+## R-HSA-9758941       4.472559  5.313517 7.127675 8.881652e-08 4.507439e-05
+##                     qvalue
+## R-HSA-9830369 3.508733e-06
+## R-HSA-9758941 4.507439e-05
+##                                                                                                     geneID
+## R-HSA-9830369                           2625/5076/3227/6495/2303/3237/6092/2122/255743/7490/5455/7849/2296
+## R-HSA-9758941 5453/5692/5076/7546/3169/5015/2303/5717/2627/5714/344022/8320/7545/2626/7849/2637/2296/64321
+##               Count SetSize DESize UniverseSize
+## R-HSA-9830369    13      46    395        11287
+## R-HSA-9758941    18     115    395        11287
 
 dotplot(pathway2)
 ```
@@ -563,14 +588,14 @@ enrichPeakOverlap(
 ## ARmo_100nM GSM1295077_CBX7_BF_ChipSeq_mergedReps_peaks.bed.gz
 ## CBX6_BF    GSM1295077_CBX7_BF_ChipSeq_mergedReps_peaks.bed.gz
 ##                                                       tSample qLen tLen N_OL
-## ARmo_0M                       GSM1174480_ARmo_0M_peaks.bed.gz 1663  812    0
-## ARmo_1nM                     GSM1174481_ARmo_1nM_peaks.bed.gz 1663 2296    8
-## ARmo_100nM                 GSM1174482_ARmo_100nM_peaks.bed.gz 1663 1359    3
-## CBX6_BF    GSM1295076_CBX6_BF_ChipSeq_mergedReps_peaks.bed.gz 1663 1331  968
+## ARmo_0M                       GSM1174480_ARmo_0M_peaks.bed.gz 1649  800    0
+## ARmo_1nM                     GSM1174481_ARmo_1nM_peaks.bed.gz 1649 2288    8
+## ARmo_100nM                 GSM1174482_ARmo_100nM_peaks.bed.gz 1649 1351    3
+## CBX6_BF    GSM1295076_CBX6_BF_ChipSeq_mergedReps_peaks.bed.gz 1649 1318  954
 ##                pvalue   p.adjust
-## ARmo_0M    0.82352941 0.82352941
-## ARmo_1nM   0.17647059 0.35294118
-## ARmo_100nM 0.33333333 0.44444444
+## ARmo_0M    0.86274510 0.86274510
+## ARmo_1nM   0.07843137 0.15686275
+## ARmo_100nM 0.21568627 0.28758170
 ## CBX6_BF    0.01960784 0.07843137
 ```
 
@@ -642,6 +667,170 @@ to the genome version consistent with _queryPeak_. Signifcant overlap can be use
 By mining the data deposited in GEO, we can identify some putative complex or interacted regulators in gene expression regulation or 
 chromsome remodelling for further validation.
 
+
+# Multi-scale visualization: spatial, single-molecule and 3D chromatin loops
+
+Beyond bulk peak profiles, `epiSeeker` provides native `ggplot2`/`aplot`-based visualizers
+for spatial multi-modal arrays, single-molecule long-read modifications (PacBio Fiber-seq
+or ONT/PacBio `modkit`), and 3D chromatin loops, all aligned to exon-intron gene models via
+`plotGeneTrack(..., style = "exon")`.
+
+## Multi-modal spatial spot maps (`plotSpatialGroups`)
+
+`plotSpatialGroups()` plots spatial spots colored by discrete domain labels (`groups`), a
+single numeric vector (`value`), or a named list of multiple modalities/features side by side:
+
+```{r spatial-multimodal, eval=FALSE}
+pos <- readSpotPositions("tissue_positions_list.csv")
+
+## Single modality (domain labels)
+plotSpatialGroups(pos, groups = domain_map)
+
+## Side-by-side RNA expression and proximal ATAC openness for a shared marker
+plotSpatialGroups(
+    pos,
+    value = list(
+        "Ppp1r1b RNA"  = rna_lognorm_vec,
+        "Ppp1r1b ATAC" = atac_lognorm_vec
+    ),
+    size = 1.2,
+    ncol = 2
+)
+```
+
+## Single-molecule modification browser (`plotModReads`)
+
+`plotModReads()` works on any `readModCalls()` output (`fibertools` Fiber-seq or `modkit`
+ONT/PacBio `5mC`/`5hmC`/`m6A`). Setting `order_region` sorts reads by openness at a focal
+regulatory element while displaying a wider genomic window, and `show_aggregate = TRUE`
+stacks binned aggregate openness, CpG `5mC`, optional `motifs`, and `plotGeneTrack()` via `aplot`:
+
+```{r single-molecule-browser, eval=FALSE}
+calls <- readModCalls("colo829bl_fiberseq_myc_hbb.ft_all.tsv.gz")
+win   <- GRanges("chr8:127733500-127737500")
+p2    <- GRanges("chr8:127735107-127735556")  # MYC P2 promoter element
+
+plotModReads(
+    calls,
+    region         = win,
+    types          = c("nuc", "msp", "5mC"),
+    peaks          = fire_peaks,
+    max_reads      = 150,
+    order_by       = "open",
+    order_region   = p2,
+    highlight      = p2,
+    show_aggregate = TRUE,
+    motifs         = myc_motifs,
+    txdb           = txdb,
+    OrgDb          = "org.Hs.eg.db"
+)
+```
+
+For same-molecule co-opening tests, pair candidate regions with empirical distance-matched
+controls using `modControlPairs()` and `modCooccurrenceTable()`:
+
+```{r single-molecule-controls, eval=FALSE}
+ctl <- modControlPairs(
+    region1 = pair_r1,
+    region2 = pair_r2,
+    window  = GRanges("chr8:127682000-127798000"),
+    exclude = fire_peaks,
+    n = 5, width = 400, gap = 1000, seed = 101
+)
+res_tbl <- modCooccurrenceTable(calls, pair_r1, pair_r2, controls = ctl, adjust = "read")
+attr(res_tbl, "summary")
+```
+
+## 3D chromatin loop browser (`plotLoopRegion`)
+
+`plotLoopRegion()` draws parabolic arcs for any `loopAnno` or `GInteractions` object
+(ChIA-PET, Hi-C, HiChIP, Micro-C) and stacks optional inverted comparison loops
+(`compare_loops`), open-chromatin `peaks`, perturbation/CRISPRi effect-size `features`,
+and exon-intron gene models (`plotGeneTrack(..., style = "exon")`):
+
+```{r loop-region-browser, eval=FALSE}
+chiapet <- readLoops("ENCFF511QFN.bedpe.gz")
+hiccups <- readLoops("ENCFF693XIL.bedpe.gz")
+locus   <- GRanges("chr11:5215000-5310000")  # human beta-globin LCR
+
+plotLoopRegion(
+    loops          = chiapet,
+    region         = locus,
+    compare_loops  = hiccups,
+    highlight      = validated_enhancers,
+    peaks          = k562_atac_peaks,
+    features       = crispri_df,
+    feature_y      = "gene",
+    feature_size   = "knockdown_pct",
+    feature_colour = "status",
+    txdb           = txdb,
+    OrgDb          = "org.Hs.eg.db"
+)
+```
+
+## Bystander-gene skipping, loop rewiring controls, and multi-query co-binding
+
+`linkPeaksToGenes(..., count_bystanders = TRUE)` quantifies how many distinct gene TSSs are
+skipped between each distal peak and its loop-linked target gene, while `rewireLoops()`
+generates chromosome-, degree-, and logarithmic-span-bin-matched active-anchor rewiring nulls
+(symmetric counterpart to `modControlPairs()`):
+
+```{r loop-analysis-v3, eval=FALSE}
+## 1. Count skipped bystander genes per distal peak
+links <- linkPeaksToGenes(
+    peak_anno, loop_anno,
+    TxDb = txdb, gene_ids = pc_genes,
+    anchor_flank = 1000, distal_distance = 3000,
+    exclude_own_anchor = TRUE,
+    count_bystanders = TRUE
+)
+table(cut(links$min_skipped_genes, c(-1, 0, 1, 2, Inf), labels = c("0", "1", "2", ">=3")))
+
+## 2. Span- and anchor-matched rewiring control (e.g. 100 draws)
+rewired <- rewireLoops(loop_anno, span_bins = 50, n_draws = 100, seed = 42)
+```
+
+For reference-library co-binding matrices (all-vs-all width-stratified CMH overlap), pass a
+named list or `GRangesList` directly to `queryPeak` in `enrichPeakOverlap()`:
+
+```{r overlap-multiquery-v3, eval=FALSE}
+cmh_mat <- enrichPeakOverlap(
+    queryPeak  = k562_tracks,   # named list / GRangesList
+    targetPeak = k562_tracks,
+    TxDb       = txdb,
+    background = open_universe,
+    method     = "fisher",
+    strata     = 50,
+    mc.cores   = 8
+)
+```
+
+## Auditable AI interpretation and `clusterProfiler` linkage (`interpret()`, `seq_evidence_status()`)
+
+`epiSeeker` implements `clusterProfiler::interpret()` for `csAnno`, `csAnnoList`, `bmData`, and
+`loopAnno`, issuing one structured API call per S4 digest and recording SHA-256 hashes, token usage,
+and call status via `clusterProfiler::provenance()`. Every returned record can be audited offline
+without an API key via `seq_evidence_status()`, which checks entity grounding and flags causal
+overclaims or context-check contradictions (`directly_grounded`, `candidate_link_only`,
+`check_contradicted`, `hypothesis_or_unlinked`).
+
+**Data governance & local endpoints:** `interpret()` transmits only the compact closed-evidence
+digest (never raw BAM/FASTQ reads or patient metadata) and works with locally hosted
+OpenAI-compatible endpoints (e.g., Ollama or vLLM via `OPENAI_BASE_URL`). Re-auditing saved
+records requires no API key; generating new records requires access to a reachable model endpoint
+and the corresponding credentials.
+
+```{r offline-audit-example, eval=FALSE}
+library(epiSeeker)
+library(clusterProfiler)
+
+## Zero-cost offline re-auditing of a real saved loopAnno interpretation record (no API key needed)
+rec <- readRDS(system.file("extdata", "cached_interpret_record.rds", package = "epiSeeker"))
+provenance(rec)$ok
+aud <- seq_evidence_status(rec)
+attr(aud, "summary")
+attr(aud, "statement_audit")[, c("field", "audit_class", "overclaim_warning")]
+```
 
 # Need helps?
 

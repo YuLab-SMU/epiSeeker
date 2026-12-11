@@ -13,6 +13,273 @@
 
 # epiSeeker 1.1.4
 
++ `modControlPairs(region1, region2, window, exclude, n = 5, width = NULL, gap = 1000, seed = NULL)`
+  draws distance-matched control pairs for pairs of regions: same centre distance (to 0.5 bp)
+  and orientation, inside a window, at least `gap` bp from every range of `exclude` (e.g. all
+  peaks of the locus), drawn uniformly from all allowed placements, with an error naming the
+  pairs that have too few. `modCooccurrenceTable(x, region1, region2, controls, ...)` runs
+  `modCooccurrence()` on the pairs of interest and the control pairs and returns one table with
+  the rate of positive pairs (OR > 1 and p < `alpha`) in each set. This is the recommended check
+  for same-molecule co-opening: per-read openness makes unrelated regions look co-open, and no
+  generic adjustment (per-read covariate, CMH strata, a margin-preserving permutation) was
+  calibrated on a simulated null. On COLO829BL Fiber-seq the control pairs give the baseline
+  against which the 44 FIRE-element pairs are read (2026-12-03).
+
++ `seqAssayQC(x, assay)` checks, without a model, whether an annotated peak set looks like the
+  assay it is said to be: its promoter fraction (within 1 kb of a TSS), median width and
+  gene-body fraction against the ranges of ENCODE peak sets of that assay (TF ChIP-seq, eight
+  histone marks, ATAC-seq, DNase-seq; `inst/extdata/assayQC_ranges.tsv`, from the training half
+  of 220 ENCODE GRCh38 files; on the other half 3.6% false flags, 59% of narrow/broad swaps
+  detected, none of the broad marks declared as TF). Flags come with reasons, e.g. a
+  declared H3K4me3 set with 10% of its peaks at promoters. `annotateSeq(assay = )` runs it,
+  warns and keeps the result in `annoChecks()$assay`; `interpret()` puts it in the evidence
+  digest, records it in the provenance and does not let the model call a flagged set consistent
+  with its assay (2026-11-09).
+
++ Fixes from rerunning the 2025 case studies (2026-11-09):
+  - `enrichPeakOverlap()` ignores strand in every method and column. The observed overlap was
+    counted with strand (`intersect()` pairs `*` only with `*`) while the null shuffled unstranded
+    sets, so a target set with `+`/`-` strand (genes, transposable elements) gave `N_OL = 0` and
+    `p = 1` without a warning; `method = "fisher"` reported `N_OL = 0` the same way.
+    `attr(, "params")$strand` is `"ignored"`.
+  - `getMotifMatrix()` with more than one region placed the hits at wrong coordinates (the
+    region starts were recycled over the rows of the hits). Each hit is now placed in its own
+    region (new column `region`); hits of `-` strand regions are mapped back to the genome;
+    `attr(, "range")` spans the regions, `attr(, "regions")` keeps them. `plotMotifProf()` stops
+    for hits on several chromosomes.
+  - The genome-build check of `annotateSeq()` also runs when the annotation is a `GRanges`
+    (custom TE or enhancer sets), against its `seqlengths()`, and `getTagMatrix()` runs it for
+    every set of regions, against the chromosome lengths of the annotation the regions were made
+    from (kept by `getBioRegion()`). Chromosome lengths recorded on the peaks that differ from the
+    annotation's count as evidence too. A `GRanges` without lengths cannot be checked: a message
+    says so and `annoChecks()` records it (`seqlengths_known = FALSE`). `annoChecks()` accepts
+    tag matrices. hg38 peaks against TEs in T2T-CHM13 coordinates (the 2025 case) now warn.
+  - `getTagMatrix(type = "body")` warns when regions with peaks are left out because they are
+    not longer than the number of bins (most Alu elements with `nbin = 800`), with the number and
+    fraction, and when rows have an empty body (flanks in bp); recorded in
+    `annoChecks(<tag matrix>)$short_regions`. Which regions are left out is unchanged. Flanks
+    given in bp with a fractional number of bins (`nbin * 0.15`, e.g. `nbin = 50`) were columns
+    of zeros; they get `round(nbin * 0.15)` bins.
+  - `getTagMatrix(type = "body")` no longer expands every region to one value per base: the bins
+    are summed on the run-length coverage, and regions without peaks are skipped. Same matrix
+    (identical on the human genes with 5,000-25,000 peaks); on those inputs 1.3-1.6 GB and
+    1.6-3.9 s instead of 15.7-16.3 GB and 44-91 s.
+
++ `readDMR()` reads the DMR tables of DSS (`callDMR()`), methylKit (`getMethylDiff()`, bases or
+  tiles; object, `getData()` table or written file) and dmrseq into a `GRanges` with the same
+  columns whatever the caller (`effect`, `direction` hyper / hypo, `pvalue`, `qvalue`, `n_CpG`,
+  `caller`) and the provenance in `metadata()$dmrSource`, ready for `annotateSeq()`. The
+  `interpret()` digest of DMRs states the caller, the effect and the hyper / hypo counts, and ranks
+  DMRs by the absolute effect (2026-11-09).
+
++ `modCooccurrence(adjust = "read")` tests whether two regions open on the same molecules given
+  each read's overall openness (logistic regression, or `method = "cmh"` stratified by its
+  quantiles; covariate outside the two regions by default). Per-read differences in labelling
+  made 7 of 44 FIRE-element pairs and 23% of distance-matched control pairs look co-open on
+  COLO829BL Fiber-seq; adjusted, 1 of 44. The default stays `adjust = "none"`; distance-matched
+  control pairs remain the recommended check, since a noisy covariate leaves part of the
+  confounding (2026-11-09).
+
++ Agent skills in `inst/skills/` (`system.file("skills", package = "epiSeeker")`): `range-tf`,
+  `base-methylation`, `interaction-loops` and `range-singlecell`, each a `SKILL.md` (Agent Skills
+  format) with one runnable script and a worked example on the package's data. All follow one
+  structure: input checks (genome build, seqlevels, assay), epiSeeker functions only, the built-in
+  correctness checks (`annoChecks()` etc.), `interpret()` last, provenance. The scripts stop on a
+  failed check, record every warning, and call a model only when one is given. A test checks the
+  format and that every function the skills name exists (2026-11-09).
++ Second batch of agent skills: `range-histone` (broad marks merged into domains, genes under
+  domains, wide and gene-body profiles), `range-atac` (accessibility; TSS enrichment, FRiP and
+  fragment lengths from fragments), `range-spatial` (spatial domains, stopped when sequencing
+  depth explains them; chip rows / columns and stripes flagged), `base-singlemolecule` (per-read
+  tables; co-occurrence of elements adjusted for per-read openness, which otherwise inflates it)
+  and `report` (collects the runs of other skills, their checks and provenance, with an md5 check
+  of their outputs). Steps shared by several skills moved to `shared/range-steps.R` and
+  `shared/group-steps.R`; spatial input moved from `range-singlecell` to `range-spatial`. The
+  examples use two small ENCODE region sets (`extdata/encode/`: LNCaP DNase-seq after R1881, and
+  prostate H3K27me3, chr1-2 only; source and licence in `SOURCE.txt`), so the overlap test of the
+  `range-tf` example now has a background of open chromatin instead of the union of the tested
+  sets (2026-11-09).
+  - `base-singlemolecule` adjusts co-occurrence with `modCooccurrence(adjust = "read")` (its own
+    per-read covariate) and asks for distance-matched control pairs next to it.
+  - `range-tf`, `range-histone` and `range-atac` run `seqAssayQC()` as an input check: a flag is a
+    WARN with its reasons; no flag is a NOTE saying the check is partial (59% of narrow/broad swaps
+    flagged on held-out ENCODE files, none of the broad marks declared as TF), never a PASS.
++ `interpret()` for a `loopAnno`: the evidence digest ends with a fixed caveat that loop partners
+  are candidate genes - in the package's CRISPRi benchmark evaluation real loops were no more
+  precise than distance-matched rewired loops (precision 0.220 vs 0.219) (2026-11-09).
+
++ `enrichPeakOverlap(method = "fisher")` tests every target set against the `background` as a
+  universe, without permutations: the units are the background regions (overlapping ones merged,
+  adjacent ones such as tiles kept apart) plus every query region outside them (so the table stays
+  consistent, where LOLA's raw mode fails with "Negative b entry"), and the one-sided
+  Cochran-Mantel-Haenszel test over `strata` bins of unit width (default 50) gives the p-value.
+  Stratifying by width keeps the test calibrated on universes of unequal region sizes: with peaks
+  placed at random within a background of promoters and enhancers, 5.4% of the tests had p < 0.05
+  (24.7% without strata, on development data); it has less power than the permutation test for
+  weak overlaps. With a background the result also has `odds_ratio`, the Mantel-Haenszel odds
+  ratio of that table; `attr(, "params")$rank_by` names the statistic to rank by, which the
+  `interpret()` digest uses and states. It stays `jaccard`: `odds_ratio` put the profiled factor
+  first for 13 of 14 ENCODE peak sets against a universe of the 60 reference sets (`jaccard` 11),
+  but in simulation it put the true set first less often at 2% shared peaks (0.78 against 1.00;
+  related and small random sets came first) and more often at 1% (0.40 against 0.02).
+  The permutation test with `background` is about four times faster (positions are drawn from
+  precomputed cumulative widths and all target sets are shuffled and counted in one pass per
+  permutation; same statistic, strand ignored), and `N_OL` and the effect sizes are computed from
+  overlap pairs. The default (`method = "permutation"`, `background = NULL`) gives the same
+  numbers as before. (2026-11-09, Mon)
++ `annotateLoops()` takes `gene_ids` to restrict the genes recorded at the anchors (for example
+  to protein-coding genes); an anchor is then a promoter anchor only when it holds the promoter
+  of one of them, so pseudogenes and uncharacterised loci no longer make an anchor a promoter
+  anchor or appear among the gene hubs of `interpret(<loopAnno>)`, whose digest states the
+  restriction. The default is unchanged. (2026-11-08, Sun)
++ Single-molecule modification data can be read: `readModCalls()` takes the per-read tables of
+  `ft extract --all` (fibertools, Fiber-seq: m6A, 5mC, nucleosomes, MSPs and FIREs) and of
+  `modkit extract full` / `extract calls` (any modBAM) and returns one range per call, with the
+  read, its haplotype and the source in the columns and `metadata()`; coordinates are made
+  1-based and calls without a reference position are counted, not kept. `summarizeModCalls()`
+  turns them into a `bmData` (coverage and fraction modified), and `readBedMethyl()` reads a
+  `modkit pileup` file, so `getBmMatrix()` and `plotBmProf()` work on both unchanged.
+  `modReadMatrix()` gives one value per read and region, `modCooccurrence()` tests whether two
+  regions open on the same molecules (Fisher's test on the reads spanning both) and
+  `plotModReads()` draws the reads over a region. BAM/CRAM modification tags are not decoded
+  in the package; the tables come from modkit or fibertools. (2026-11-07, Sat)
++ Single-cell and spatial chromatin data enter as groups of a `csAnnoList`. `readFragments()`
+  reads a fragments file; `fragmentsToGroups()` sums the fragments of the cells or spots of each
+  cluster or spatial domain in tiles and keeps the group-specific tiles, matching barcodes with
+  or without the `-1` suffix of fragments files; `peaksToGroups()` takes per-group peaks or the
+  marker tables of ArchR, Signac and 10x; `annotateGroups()` annotates every group and records
+  the resolution, the number of cells or spots and spot coordinates in `metadata()`, read with
+  `groupInfo()`. `readSpotPositions()` and `plotSpatialGroups()` read and plot spot positions.
+  The clustering itself stays with the upstream tools. `interpret()` states the resolution and
+  the cells or spots behind every group. No new class and no new dependency. (2026-11-07, Sat)
++ `interpret()` reads a `bmData` and a `loopAnno` (experimental: neither has been compared
+  with a baseline that uses no model), so every group -- interval, base and pair -- has a
+  method on the shared skeleton. The `bmData` digest merges sites into clusters and reports
+  their mean level per sample (with `TxDb`, their feature and nearest gene), the differences
+  between samples, the distribution of levels and the coverage; the level and coverage assays
+  are found by their values or named with `value =` / `coverage =`. The `loopAnno` digest
+  reports the genes at promoter anchors ranked by loops, the peak links of
+  `linkPeaksToGenes()` when given (`links =`), the loop classes, the anchor distribution and
+  the span per class. `linkPeaksToGenes()` gains `TxDb`, `gene_ids`, `anchor_flank`,
+  `distal_distance` and `exclude_own_anchor`, which reproduce the definitions used to score
+  loops against a CRISPRi enhancer-gene benchmark (protein-coding genes; genes of an anchor =
+  transcript starts within the anchor +/- 1 kb; nearest gene from transcript starts; distal =
+  more than 3 kb from one); the defaults are unchanged. (2026-11-07, Sat)
++ `enrichPeakOverlap()` without `background` says, once per session, that the p-values of a
+  whole-genome null are anti-conservative for peaks concentrated in open chromatin (on 20
+  ENCODE TF ChIP-seq peak sets against 60 reference sets, 1181 of the 1200 pairs were
+  significant) and suggests `background =` and ranking by `jaccard`, which put the profiled
+  factor first for 11 of 14 sets against 3-4 for `fold_enrichment`. The default is
+  unchanged; `verbose = FALSE` or `options(epiSeeker.null_note = FALSE)` turns the note off.
+  (2026-11-07, Sat)
++ The genome-build check of `annotateSeq()` records `n_peaks` and `reliable` in
+  `annoChecks()`: below 200 peaks it is unreliable (only peaks near chromosome ends can fall
+  outside them; the mismatched sets it missed had 50-160 peaks), and `show()` says so. No
+  warning is raised for that alone, so small example and test sets stay quiet.
+  `interpret()` now puts these checks in the overview of its evidence digest (a suspected
+  build mismatch, dropped peaks, an unreliable check) and tells the model to state them
+  first; for an overlap table it states the null the p-values came from, warns that a
+  whole-genome null makes most reference sets significant, and ranks by `jaccard`, giving
+  `fold_enrichment` as an effect size. (2026-11-07, Sat)
++ `annotateSeq()` checks two silent errors and keeps what it finds, read with
+  `annoChecks()`. It warns when the peaks look like coordinates of another genome build than
+  `TxDb`, that is when peaks extend beyond the chromosome ends of `TxDb`. An annotation
+  against the wrong build looks normal (hg19 example peaks annotated with the hg38 `TxDb` of
+  the vignette had 15% of their peaks within 1 kb of a TSS instead of 58%). On 116 ENCODE
+  and example files annotated with their own build and another one, the check raised no
+  false alarm on the 110 matched pairs and found 132 of the 136 mismatched ones; the four it
+  missed were sets of 50-150 peaks. The warning on dropped peaks now says how many were
+  dropped on which sequences and why (not in `TxDb`, named differently, no gene on the
+  sequence). The checks take under 1% of the time of `annotateSeq()` and never change the
+  annotation. (2026-11-05, Thu)
++ `enrichPeakOverlap()` gains `background`: the regions target peaks are shuffled into under
+  the null (open chromatin, mappable regions, exons). Shuffling over whole chromosomes ignores
+  that peaks of real assays sit in a small part of the genome, so almost every target set came
+  out significant (1,193 of 1,200 query-target pairs on ENCODE data). With a background each
+  target set gets its own null, and the result reports `expected` (mean overlap under the null)
+  and `fold_enrichment`, which, unlike the p-value, can rank target sets. Fixed with
+  `pool = FALSE`: the adjusted p-values are corrected across all target sets (each call saw one
+  p-value), every target set keeps its name (all rows were `targetPeak1`), and lifted targets are
+  no longer lifted a second time. Fixed in `shuffle()`: chromosome lengths are taken by name;
+  when the seqlevels were not in alphabetical order (as `readPeakFile()` returns them for a file
+  that is not sorted by chromosome, or chr1, chr2, ..., chr10) peaks were placed along the length
+  of another chromosome; for the CBX7 example peaks with seqlevels chr1, chr2, ..., 272 of
+  1,649 shuffled peaks fell past the end of their chromosome. This changes the p-values for such
+  input. Defaults are unchanged. With `pool = FALSE` and target files, `tSample` is now the file name,
+  as with `pool = TRUE`. Two p-value errors are fixed for every setting: a null value equal to the
+  observed overlap now counts against it (`>=`, not `>`; for small target sets, whose overlap
+  is a small integer, 20% of unrelated sets were at p < 0.05, and 3.5% are now), and the
+  mirrored direction of `symmetric = TRUE` shuffles the whole query set in each permutation
+  and compares overlap counts, where it shuffled a single query peak and compared its 0/1
+  overlap with the observed ratio (two sets without any overlap came out at p = 0.04). Both
+  change existing p-values. (2026-11-05, Thu)
++ Chromatin loops, the pair group next to regions (`csAnno`) and single bases (`bmData`).
+  `readLoops()` reads BEDPE files (also gzipped, with a Juicer/HiCCUPS `#` header, a plain
+  header or none), data frames, `GInteractions` and `Pairs`; loops are InteractionSet's
+  `GInteractions`, the class HiCExperiment and GenomicInteractions use, so InteractionSet is
+  now imported. `annotateLoops()` annotates both anchors with `annotateSeq()`, marks an
+  anchor as a promoter anchor when it overlaps the promoter window (`tssRegion`) of a
+  transcript of `TxDb`, records the genes (and, with `annoDb`, symbols) of those promoters,
+  and classes each loop as promoter-promoter, promoter-distal or distal-distal; the result
+  is a `loopAnno`, whose anchors are an ordinary `csAnno`. `linkPeaksToGenes()` gives each
+  peak of a `csAnno` the genes at the other end of the loops it sits in and compares them
+  with its nearest gene; `plotLoopAnno()` and `plotLoopLinks()` plot the loop classes, the
+  loop spans and the links. On K562 (ENCODE HiCCUPS loops and ATAC-seq peaks), 22% of the
+  87,875 peaks outside promoters sit in a loop anchor, and for 10,842 of them the loops
+  point to genes other than the nearest one. (2026-11-05, Thu)
++ `interpret()` reads a `csAnno`: a method on the `interpret()` generic of clusterProfiler, which
+  epiSeeker now imports. The annotation (and, optionally, an `enrichPeakOverlap()` result) is
+  turned into an evidence digest without a model -- top regions with their nearest genes,
+  promoter genes, overlap with reference samples ranked by effect size rather than by
+  p-value, genomic distribution, distance to TSS and region width -- in which every section
+  states how many items it sends and how many there are. One structured call answers an
+  optional `question` first (`answer`, ranked `candidates`), then describes the regions.
+  A call counts as successful only when the model finished and returned an object; the
+  execution record is read with `clusterProfiler::provenance()`. Needs the S4 generic of
+  clusterProfiler (Treywea/clusterProfiler feat/interpret-s4-generic) and the `aisdk`
+  package. A `GRanges` is annotated with `annotateSeq()` first (`TxDb` must be given, so
+  regions are never annotated against a default genome); a `csAnnoList` is compared group
+  by group (experimental: distributions, widths, distances to TSS, shared and group-specific
+  promoter genes, top regions); a `peakOverlapResult` alone is refused with a pointer to
+  `interpret(<csAnno>, overlap = )`. The digest states the genome and annotation source and
+  how the overlap p-values were obtained. (2026-11-03, Tue)
++ Result objects record more of how they were made, following the result classes of
+  clusterProfiler. `annotateSeq()` stores the genome, the source, organism and creation time
+  of `TxDb` and the name and version of `annoDb` in `metadata()` of the annotated regions,
+  read with `annoSource()` and shown by `show()`; objects made earlier fall back to the
+  genome stored with the regions. The `csAnno` class is unchanged: a new slot would leave
+  every `csAnno` saved by an earlier version without it, and `saveRDS()` then fails on such
+  an object ("no slot of name ..."). `enrichPeakOverlap()` adds three effect sizes that need
+  no permutation -- `jaccard`, `frac_query` and `frac_target` -- because its p-value cannot
+  rank target sets (its smallest value, 1/(nShuffle+1), is shared by most of them); the
+  result is a `peakOverlapResult`, still a data.frame, with the arguments of the test in
+  `attr(, "params")`. With the same seed the existing columns are identical to before, for
+  `pool = TRUE` and `pool = FALSE`. A new class `csAnnoList` (made with `csAnnoList()`) holds
+  named `csAnno` objects for comparison; it is a list, so `plotAnnoBar()`,
+  `plotDistToTSS()` and `lapply()` accept it as before. (2026-11-03, Tue)
++ The example peak files are hg38, like the `TxDb` the vignette and the tests annotate them
+  with. The five GEO files of `getSampleFiles()` (GSE40740 CBX6/CBX7, GSE48308 ARmo) and
+  `sample_peaks.txt` were hg19 peaks annotated against hg38 genes: CBX6_BF had 15% of its
+  peaks within 1 kb of a TSS instead of 58%, and its Reactome enrichment (kidney
+  development, gastrulation) was gone. They are lifted with the UCSC hg19ToHg38 chain,
+  keeping the peaks that map to one range of the same width (98.5-100% per file,
+  `data-raw/lift_sample_data_hg38.R`); `tagMatrix` and `peakAnnoList` are rebuilt with
+  `TxDb.Hsapiens.UCSC.hg38.knownGene`, and the outputs pasted in the vignette are updated.
+  Annotated as published (hg19) and as shipped (hg38), the same peaks fall in the same
+  feature category for 96-98% of them, and CBX6 gives the same top Reactome pathways.
+  (2026-11-03, Tue)
++ `annotateSeq(annoDb = "org.Hs.eg.db")` adds the gene annotation (SYMBOL,
+  GENENAME, ENSEMBL) again under R >= 4.6. The package was loaded with
+  `requireNamespace(annoDb, character.only = TRUE)`; `character.only` is an
+  argument of `require()`, which R 4.6's `loadNamespace()` rejects, so
+  `requireNamespace()` returned `FALSE`, the database was never looked up, and
+  every call ended with the misleading warning "ID type not matched". The
+  database is now taken from the package namespace, so it need not be attached
+  either, and an `OrgDb` object is accepted as well as its name. The same fix
+  applies to the BSgenome lookup of `getBmMatrix()`, which also no longer drops
+  genomes whose organism starts with B or S (`Scerevisiae`): its pattern
+  `"^[^BSgenome]"` was a character class, not "does not start with BSgenome".
+  (2026-10-23, Fri)
 + `annotateSeq()` keeps `annotation`, `geneChr/geneStart/geneEnd`, `geneId` and
   `transcriptId` consistent with each other at transcript level (issue #252 of
   ChIPseeker). The transcript id of an exon/intron/UTR hit was taken from
