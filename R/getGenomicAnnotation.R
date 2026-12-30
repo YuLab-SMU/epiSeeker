@@ -150,9 +150,9 @@ getGenomicAnnotation <- function(peaks,
 
 .finalize_genic_anno <- function(anno) {
     detailGenomicAnnotation <- anno[["detailGenomicAnnotation"]]
-    genicIndex <- which(apply(detailGenomicAnnotation[, c("Exon", "Intron")], 1, any))
-    detailGenomicAnnotation[-genicIndex, "Intergenic"] <- TRUE
-    detailGenomicAnnotation[genicIndex, "genic"] <- TRUE
+    genic <- detailGenomicAnnotation[, "Exon"] | detailGenomicAnnotation[, "Intron"]
+    detailGenomicAnnotation[!genic, "Intergenic"] <- TRUE
+    detailGenomicAnnotation[genic, "genic"] <- TRUE
     anno[["detailGenomicAnnotation"]] <- detailGenomicAnnotation
     return(anno)
 }

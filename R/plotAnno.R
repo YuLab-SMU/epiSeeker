@@ -88,7 +88,7 @@ plotAnnoPie.csAnno <- function(x,
     }
 
     if (pie3D) {
-        annoPie3D(anno.df, ndigit = ndigit, cex = cex, col = col, ...)
+        return(annoPie3D(anno.df, ndigit = ndigit, cex = cex, col = col, ...))
     }
 
     annoPie(anno.df, ndigit = ndigit, cex = cex, col = col, legend.position = legend.position, radius = radius, ...)
@@ -105,7 +105,11 @@ annoPie <- function(anno.df, ndigit = 2, cex = 0.8, col = NA, legend.position, r
         stop("check your input...")
     }
 
+    old_par <- par(no.readonly = TRUE)
+    on.exit(suppressWarnings(par(old_par)), add = TRUE)
+
     if (legend.position == "rightside") {
+        on.exit(layout(1), add = TRUE, after = FALSE)
         labels <- paste(anno.df$Feature, " (",
             round(anno.df$Frequency / sum(anno.df$Frequency) * 100, ndigit),
             "%)",
@@ -120,7 +124,6 @@ annoPie <- function(anno.df, ndigit = 2, cex = 0.8, col = NA, legend.position, r
     } else {
         par(mai = c(0, 0, 0, 0))
         pie(anno.df$Frequency,
-            ##     ## labels=paste(round(anno.df$Frequency/sum(anno.df$Frequency)*100, 2), "%", sep=""),
             labels = paste(anno.df$Feature, " (",
                 round(anno.df$Frequency / sum(anno.df$Frequency) * 100, ndigit),
                 "%)",
@@ -142,12 +145,10 @@ annoPie <- function(anno.df, ndigit = 2, cex = 0.8, col = NA, legend.position, r
 annoPie3D <- function(anno.df,
                       ndigit = 2,
                       cex = 1,
+                      col = NULL,
                       ...) {
-    ## anno.df <- getGenomicAnnoStat(peakAnno)
-
     if (requireNamespace("plotrix", quietly = TRUE)) {
-        pie3D <- eval(parse(text = "pie3D"))
-        pie3D(anno.df$Frequency,
+        plotrix::pie3D(anno.df$Frequency,
             labels = paste(anno.df$Feature, "(",
                 paste(round(anno.df$Frequency, ndigit), "%", sep = ""),
                 ")",

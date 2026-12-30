@@ -25,35 +25,38 @@
         return(list(index = index, distance = distance))
     }
 
+    feat_ids <- as.character(mcols(features)[[idColumn]])
+    feat_chr <- as.character(seqnames(features))
+    req_ids <- as.character(annotationFeatureId)
+    req_chr <- as.character(seqnames(peak.gr))
+
+    ## Match by (id, chromosome) first so multi-locus genes map to the locus on
+    ## the peak's own chromosome rather than the first arbitrary entry.
     featureIdx <- match(
-        as.character(annotationFeatureId),
-        as.character(mcols(features)[[idColumn]])
+        paste(req_ids, req_chr, sep = "\r"),
+        paste(feat_ids, feat_chr, sep = "\r")
     )
+    fallback_idx <- which(is.na(featureIdx) & !is.na(req_ids))
+    if (length(fallback_idx) > 0L) {
+        featureIdx[fallback_idx] <- match(req_ids[fallback_idx], feat_ids)
+    }
+
     align_idx <- which(!is.na(featureIdx))
-    if (length(align_idx) == 0) {
+    if (length(align_idx) == 0L) {
         return(list(index = index, distance = distance))
     }
 
     index[align_idx] <- featureIdx[align_idx]
 
-    ## recompute the distance to the TSS of the aligned feature, using the
-    ## same strand-aware convention as
-    ## getNearestFeatureIndicesAndDistances(): positive values are downstream.
     selected <- features[featureIdx[align_idx]]
     selected_tss <- resize(selected, width = 1)
     selected_peaks <- peak.gr[align_idx]
-    selected_strand <- as.character(strand(selected))
-    d_start <- ifelse(
-        selected_strand == "+",
-        start(selected_peaks) - start(selected_tss),
-        start(selected_tss) - start(selected_peaks)
+    distance[align_idx] <- .signed_peak_to_tss_distance(
+        start(selected_peaks),
+        end(selected_peaks),
+        start(selected_tss),
+        as.character(strand(selected))
     )
-    d_end <- ifelse(
-        selected_strand == "+",
-        end(selected_peaks) - start(selected_tss),
-        start(selected_tss) - end(selected_peaks)
-    )
-    distance[align_idx] <- ifelse(abs(d_start) <= abs(d_end), d_start, d_end)
 
     list(index = index, distance = distance)
 }

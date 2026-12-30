@@ -169,82 +169,71 @@ makeBmDataFromData.internal <- function(data,
 }
 
 
-#' @importFrom dplyr arrange
-make_bmData_from_value1 <- function(data, sampleNames) {
-    n0 <- length(data)
-    allDat <- data.frame(data[[1]][, seq_len(2)])
-    valueNames <- colnames(data[[1]])[3]
+.build_bm_key_union_matrices <- function(data, sampleNames, value_cols) {
+    n_samp <- length(data)
+    chrs_list <- lapply(data, function(df) as.character(df[[1]]))
+    pos_list <- lapply(data, function(df) as.integer(df[[2]]))
+    keys_list <- Map(function(ch, po) paste(ch, po, sep = "\r"), chrs_list, pos_list)
 
-    ## merge data
-    for (i in seq_len(n0)) {
-        allDat <- data.frame(allDat, data[[i]][, 3])
+    all_keys <- unique(unlist(keys_list, use.names = FALSE))
+    if (length(all_keys) == 0L) {
+        empty_mat <- matrix(0, nrow = 0L, ncol = n_samp, dimnames = list(NULL, sampleNames))
+        mats <- lapply(value_cols, function(col_idx) empty_mat)
+        return(list(chr = character(0), pos = integer(0), mats = mats))
     }
 
-    colnames(allDat) <- c("chr", "pos", sampleNames)
+    first_idx <- match(all_keys, unlist(keys_list, use.names = FALSE))
+    all_chr <- unlist(chrs_list, use.names = FALSE)[first_idx]
+    all_pos <- unlist(pos_list, use.names = FALSE)[first_idx]
+    ord <- order(all_chr, all_pos)
+    all_chr <- all_chr[ord]
+    all_pos <- all_pos[ord]
+    all_keys <- all_keys[ord]
+    n_sites <- length(all_keys)
 
-    ## order the allDat
-    chr <- pos <- NULL
+    mats <- lapply(value_cols, function(col_idx) {
+        mat <- matrix(0, nrow = n_sites, ncol = n_samp)
+        colnames(mat) <- sampleNames
+        for (i in seq_len(n_samp)) {
+            row_map <- match(keys_list[[i]], all_keys)
+            vals <- as.numeric(data[[i]][[col_idx]])
+            vals[is.na(vals)] <- 0
+            mat[row_map, i] <- vals
+        }
+        mat
+    })
 
-    allDat.ordered <- arrange(allDat, chr, pos)
+    list(chr = all_chr, pos = all_pos, mats = mats)
+}
 
-    value1 <- as.matrix(allDat.ordered[, sampleNames])
+#' @importFrom dplyr arrange
+make_bmData_from_value1 <- function(data, sampleNames) {
+    valueNames <- colnames(data[[1]])[3]
+    built <- .build_bm_key_union_matrices(data, sampleNames, value_cols = 3L)
 
-
-    bmData <- bmData(
-        chr = allDat.ordered$chr,
-        pos = allDat.ordered$pos,
-        value1 = value1,
+    bmData(
+        chr = built$chr,
+        pos = built$pos,
+        value1 = built$mats[[1]],
         sampleNames = sampleNames,
         valueNames = valueNames
     )
-
-    return(bmData)
 }
 
 #' @importFrom dplyr arrange
 make_bmData_from_value1_and_value2 <- function(data, sampleNames) {
-    n0 <- length(data)
-    allDat_value1 <- data.frame(data[[1]][, seq_len(2)])
-    allDat_value2 <- data.frame(data[[1]][, seq_len(2)])
     value1_name <- colnames(data[[1]])[3]
     value2_name <- colnames(data[[1]])[4]
-    colnames(data[[1]])[3] <- paste0(value1_name, ".1")
-    colnames(data[[1]])[4] <- paste0(value2_name, ".1")
+    built <- .build_bm_key_union_matrices(data, sampleNames, value_cols = c(3L, 4L))
 
-    ## merge data
-    for (i in seq_len(n0)) {
-        colnames(data[[i]])[3] <- paste0(value1_name, ".", i)
-        colnames(data[[i]])[4] <- paste0(value2_name, ".", i)
-
-        allDat_value1 <- merge(allDat_value1, data[[i]][, c(1, 2, 3)], all = TRUE)
-        allDat_value2 <- merge(allDat_value2, data[[i]][, c(1, 2, 4)], all = TRUE)
-    }
-
-    colnames(allDat_value1) <- c("chr", "pos", sampleNames)
-    colnames(allDat_value2) <- c("chr", "pos", sampleNames)
-
-    allDat_value1[is.na(allDat_value1)] <- 0
-    allDat_value2[is.na(allDat_value2)] <- 0
-
-    ## order the allDat
-    chr <- pos <- NULL
-
-    allDat_value1.ordered <- arrange(allDat_value1, chr, pos)
-    allDat_value2.ordered <- arrange(allDat_value2, chr, pos)
-
-    value1 <- as.matrix(allDat_value1.ordered[, sampleNames])
-    value2 <- as.matrix(allDat_value2.ordered[, sampleNames])
-
-    bmData <- bmData(
-        chr = allDat_value1.ordered$chr,
-        pos = allDat_value1.ordered$pos,
-        value1 = value1,
-        value2 = value2,
+    bmData(
+        chr = built$chr,
+        pos = built$pos,
+        value1 = built$mats[[1]],
+        value2 = built$mats[[2]],
         sampleNames = sampleNames,
         valueNames = c(value1_name, value2_name)
     )
-
-    return(bmData)
 }
 
 

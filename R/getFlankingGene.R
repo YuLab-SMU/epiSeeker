@@ -5,75 +5,87 @@
 #' @importFrom S4Vectors queryHits
 #' @importFrom S4Vectors subjectHits
 getAllFlankingGene <- function(peak.gr, features, level = "transcript", distance = 5000) {
+    empty_res <- if (level == "transcript") {
+        data.frame(
+            peakIdx = integer(0),
+            flank_txIds = character(0),
+            flank_geneIds = character(0),
+            flank_gene_distances = character(0),
+            stringsAsFactors = FALSE
+        )
+    } else {
+        data.frame(
+            peakIdx = integer(0),
+            flank_geneIds = character(0),
+            flank_gene_distances = character(0),
+            stringsAsFactors = FALSE
+        )
+    }
+    if (length(peak.gr) == 0L || length(features) == 0L) {
+        return(empty_res)
+    }
+
     peak.gr2 <- peak.gr
-    start(ranges(peak.gr)) <- start(ranges(peak.gr)) - distance
-    end(ranges(peak.gr)) <- end(ranges(peak.gr)) + distance
-    hit <- findOverlaps(peak.gr, BiocGenerics::unstrand(features))
+    search_gr <- peak.gr
+    start(ranges(search_gr)) <- pmax(1L, start(ranges(search_gr)) - distance)
+    end(ranges(search_gr)) <- end(ranges(search_gr)) + distance
+    hit <- findOverlaps(search_gr, BiocGenerics::unstrand(features))
+    if (length(hit) == 0L) {
+        return(empty_res)
+    }
+
     qh <- queryHits(hit)
     sh <- subjectHits(hit)
-
     featureHit <- features[sh]
     names(featureHit) <- NULL
-    hitInfo <- as.data.frame(featureHit)
 
     if (level == "transcript") {
-        eg <- TXID2EG(featureHit$tx_id, geneIdOnly = TRUE)
-        hitInfo$geneId <- eg
+        gene_ids <- as.character(TXID2EG(featureHit$tx_id, geneIdOnly = TRUE))
+        tx_ids <- as.character(featureHit$tx_name)
     } else {
-        cn <- colnames(hitInfo)
-        colnames(hitInfo)[cn == "gene_id"] <- "geneId"
+        gene_ids <- as.character(mcols(featureHit)[["gene_id"]])
+        tx_ids <- NULL
     }
 
+    ## Compute pairwise overlap & signed distance strictly for each (qh, sh) pair
+    ## so an unrelated peak overlapping the same feature never contaminates
+    ## another peak's flanking distance to 0.
+    p_start <- start(peak.gr2)[qh]
+    p_end <- end(peak.gr2)[qh]
+    f_start <- start(featureHit)
+    f_end <- end(featureHit)
+    f_strand <- as.character(strand(featureHit))
 
-    hitInfo$peakIdx <- qh
+    overlaps_pair <- p_start <= f_end & p_end >= f_start
+    psD <- ifelse(f_strand == "+", p_start - f_start, f_end - p_end)
+    peD <- ifelse(f_strand == "+", p_end - f_start, f_end - p_start)
+    dd <- ifelse(abs(psD) <= abs(peD), psD, peD)
+    dd[overlaps_pair] <- 0
+    dist_chr <- as.character(dd)
 
-    ## distance 0 means the peak overlaps the feature range.  At
-    ## level = "transcript" the feature is the whole transcript, so peaks
-    ## inside a transcript body get 0 no matter how far the TSS is (#235)
-    overlapHit <- findOverlaps(peak.gr2, BiocGenerics::unstrand(featureHit))
-    hitInfo$distance <- NA
-    hitInfo$distance[subjectHits(overlapHit)] <- 0
-
-    psD <- ifelse(strand(featureHit) == "+",
-        start(peak.gr2[qh]) - start(featureHit),
-        end(featureHit) - end(peak.gr2[qh])
-    )
-
-    peD <- ifelse(strand(featureHit) == "+",
-        end(peak.gr2[qh]) - start(featureHit),
-        end(featureHit) - start(peak.gr2[qh])
-    )
-
-    idx <- abs(psD) > abs(peD)
-    dd <- psD
-    dd[idx] <- peD[idx]
-
-    ii <- is.na(hitInfo$distance)
-    hitInfo$distance[ii] <- dd[ii]
-
-    peakIdx <- tx_name <- geneId <- distance <- NULL
+    grp_idx <- split(seq_along(qh), qh)
+    peak_idx_out <- as.integer(names(grp_idx))
+    flank_gene_out <- vapply(grp_idx, function(ii) paste(gene_ids[ii], collapse = ";"), character(1))
+    flank_dist_out <- vapply(grp_idx, function(ii) paste(dist_chr[ii], collapse = ";"), character(1))
 
     if (level == "transcript") {
-        hitInfo2 <- group_by(hitInfo, peakIdx) %>%
-            mutate(
-                flank_txIds = paste(tx_name, collapse = ";"),
-                flank_geneIds = paste(geneId, collapse = ";"),
-                flank_gene_distances = paste(distance, collapse = ";")
-            )
-        res <- hitInfo2[, c("peakIdx", "flank_txIds", "flank_geneIds", "flank_gene_distances")]
-        res$flank_txIds <- as.character(res$flank_txIds)
+        flank_tx_out <- vapply(grp_idx, function(ii) paste(tx_ids[ii], collapse = ";"), character(1))
+        res <- data.frame(
+            peakIdx = peak_idx_out,
+            flank_txIds = flank_tx_out,
+            flank_geneIds = flank_gene_out,
+            flank_gene_distances = flank_dist_out,
+            stringsAsFactors = FALSE
+        )
     } else {
-        hitInfo2 <- group_by(hitInfo, peakIdx) %>%
-            mutate(
-                flank_geneIds = paste(geneId, collapse = ";"),
-                flank_gene_distances = paste(distance, collapse = ";")
-            )
-        res <- hitInfo2[, c("peakIdx", "flank_geneIds", "flank_gene_distances")]
+        res <- data.frame(
+            peakIdx = peak_idx_out,
+            flank_geneIds = flank_gene_out,
+            flank_gene_distances = flank_dist_out,
+            stringsAsFactors = FALSE
+        )
     }
 
-    res <- unique(res)
-    res$flank_geneIds <- as.character(res$flank_geneIds)
-    res$flank_gene_distances <- as.character(res$flank_gene_distances)
-
+    rownames(res) <- NULL
     return(res)
 }

@@ -109,16 +109,27 @@ plotPeakHeatmap_sub <- function(tagMatrix,
 #' @importFrom ggplot2 element_rect
 #' @importFrom ggplot2 scale_fill_distiller
 #' @importFrom methods missingArg
+.normalize_tag_matrix <- function(m) {
+    m <- as.matrix(m)
+    nr <- nrow(m)
+    if (nr == 0L) return(m)
+    rmax <- do.call(pmax, c(lapply(seq_len(ncol(m)), function(j) m[, j]), list(na.rm = TRUE)))
+    rmax[!is.finite(rmax) | rmax <= 0] <- 1
+    m <- m / rmax
+    ii <- order(rowSums(m, na.rm = TRUE))
+    m <- m[ii, , drop = FALSE]
+    colnames(m) <- seq_len(ncol(m))
+    rownames(m) <- seq_len(nrow(m))
+    m
+}
+
 plotPeakHeatmap_sub.internal <- function(tagMatrix,
                                          xlab = "",
                                          ylab = "",
                                          palette = NULL,
                                          title = NULL,
                                          facet_label_text_size = 12) {
-    listFlag <- FALSE
-    if (is(tagMatrix, "list")) {
-        listFlag <- TRUE
-    }
+    listFlag <- is(tagMatrix, "list")
 
     if (listFlag) {
         by <- character(length = length(tagMatrix))
@@ -131,12 +142,7 @@ plotPeakHeatmap_sub.internal <- function(tagMatrix,
             tmp_tagMatrix <- tagMatrix[[idx]]
             by[idx] <- attr(tmp_tagMatrix, "by")
 
-            tmp_tagMatrix <- t(apply(tmp_tagMatrix, 1, function(x) x / max(x)))
-            ii <- order(rowSums(tmp_tagMatrix))
-            tmp_tagMatrix <- tmp_tagMatrix[ii, ]
-
-            colnames(tmp_tagMatrix) <- seq_len(dim(tmp_tagMatrix)[2])
-            rownames(tmp_tagMatrix) <- seq_len(dim(tmp_tagMatrix)[1])
+            tmp_tagMatrix <- .normalize_tag_matrix(tmp_tagMatrix)
 
             tmp <- mat2df(tmp_tagMatrix)
             colnames(tmp) <- c("values", "sample_ID", "coordinate")
@@ -152,12 +158,7 @@ plotPeakHeatmap_sub.internal <- function(tagMatrix,
         x_label <- attr(tagMatrix, "label")
         x_label_pos <- attr(tagMatrix, "label_position")
 
-        tagMatrix <- t(apply(tagMatrix, 1, function(x) x / max(x)))
-        ii <- order(rowSums(tagMatrix))
-        tagMatrix <- tagMatrix[ii, ]
-
-        colnames(tagMatrix) <- seq_len(dim(tagMatrix)[2])
-        rownames(tagMatrix) <- seq_len(dim(tagMatrix)[1])
+        tagMatrix <- .normalize_tag_matrix(tagMatrix)
 
         tagMatrix_df <- mat2df(tagMatrix)
         colnames(tagMatrix_df) <- c("values", "sample_ID", "coordinate")

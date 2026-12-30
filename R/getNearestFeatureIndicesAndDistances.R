@@ -16,6 +16,16 @@
 #' @importFrom S4Vectors queryHits
 #' @importFrom S4Vectors subjectHits
 #' @author G Yu
+.signed_peak_to_tss_distance <- function(peak_start, peak_end, tss_pos, feat_strand) {
+    straddles <- peak_start <= tss_pos & peak_end >= tss_pos
+    sgn <- ifelse(feat_strand == "+", 1, -1)
+    d_start <- sgn * (peak_start - tss_pos)
+    d_end <- sgn * (peak_end - tss_pos)
+    dist <- ifelse(abs(d_start) <= abs(d_end), d_start, d_end)
+    dist[straddles] <- 0
+    dist
+}
+
 getNearestFeatureIndicesAndDistances <- function(peaks, features,
                                                  sameStrand = FALSE,
                                                  ignoreOverlap = FALSE,
@@ -23,26 +33,25 @@ getNearestFeatureIndicesAndDistances <- function(peaks, features,
                                                  ignoreDownstream = FALSE,
                                                  overlap = "TSS") {
     overlap <- match.arg(overlap, c("TSS", "all"))
+    if (length(peaks) == 0L || length(features) == 0L) {
+        return(list(
+            index = integer(0),
+            distance = numeric(0),
+            peak = peaks[integer(0)]
+        ))
+    }
 
     if (!ignoreOverlap && overlap == "all") {
         overlap_hit <- findOverlaps(peaks, overlapFeature(features, sameStrand))
     }
 
-    ## peaks only conatin all peak records, in GRanges object
-    ## feature is the annotation in GRanges object
+    ## only keep TSS position based on strand
+    features <- resize(features, width = 1)
 
-    ## only keep start position based on strand
-    ## start(features) <- end(features) <- ifelse(strand(features) == "+", start(features), end(features))
-    features <- resize(features, width = 1) # faster
-
-    ## add dummy NA feature for peaks that are at the last or first feature
-    ## suggested by Michael Kluge
+    ## add dummy NA feature for peaks before the first or after the last feature
     features.bak <- features
     seqlevels(features) <- c(seqlevels(features), "chrNA")
     dummy <- GRanges("chrNA", IRanges(1, 1))
-
-    ## dummy$tx_id <- -1
-    ## dummy$tx_name <- "NA"
 
     cns <- names(mcols(features))
     for (cn in cns) {
@@ -57,72 +66,92 @@ getNearestFeatureIndicesAndDistances <- function(peaks, features,
     dummyID <- length(features)
 
     if (sameStrand) {
-        ## nearest from peak start
+        ## nearest from peak start (genomically left) and peak end (genomically right)
         ps.idx <- follow(peaks, features)
-
-        ## nearest from peak end
         pe.idx <- precede(peaks, features)
+        ## For minus-strand peaks, genomic "follow" searches rightward (larger
+        ## coords), so the peak boundary facing that TSS is end(peaks), not
+        ## start(peaks), and vice versa for "precede".
+        is_neg_peak <- as.character(strand(peaks)) == "-"
+        if (any(is_neg_peak)) {
+            ps_anchor_all <- ifelse(is_neg_peak, end(peaks), start(peaks))
+            pe_anchor_all <- ifelse(is_neg_peak, start(peaks), end(peaks))
+        } else {
+            ps_anchor_all <- start(peaks)
+            pe_anchor_all <- end(peaks)
+        }
     } else {
-        ps.idx <- follow(peaks, BiocGenerics::unstrand(features))
-        pe.idx <- precede(peaks, BiocGenerics::unstrand(features))
+        uf <- BiocGenerics::unstrand(features)
+        ps.idx <- follow(peaks, uf)
+        pe.idx <- precede(peaks, uf)
+        ps_anchor_all <- start(peaks)
+        pe_anchor_all <- end(peaks)
     }
 
     na.idx <- is.na(ps.idx) & is.na(pe.idx)
-    if (sum(na.idx) > 0) { ## suggested by Thomas Schwarzl
+    if (any(na.idx)) {
         ps.idx <- ps.idx[!na.idx]
         pe.idx <- pe.idx[!na.idx]
-        ## peaks <- peaks[!na.idx]
     }
+    ps_anchor <- ps_anchor_all[!na.idx]
+    pe_anchor <- pe_anchor_all[!na.idx]
 
     # set NA values to dummy value if only one entry is affected
     ps.idx[is.na(ps.idx)] <- dummyID
     pe.idx[is.na(pe.idx)] <- dummyID
 
-    ## features from nearest peak start
+    ## features from nearest peak start/end
     psF <- features[ps.idx]
+    psD <- ifelse(strand(psF) == "+", 1, -1) * (ps_anchor - start(psF))
+    psD[ps.idx == dummyID] <- Inf
 
-    ## feature distances from peak start
-    psD <- ifelse(strand(psF) == "+", 1, -1) *
-        (start(peaks[!na.idx]) - start(psF))
-    psD[ps.idx == dummyID] <- Inf # ensure that there is even no match if a seq with name "chrNA" exists
-
-    ## features from nearest peak end
     peF <- features[pe.idx]
-    ## feature distances from peak end
-    peD <- ifelse(strand(peF) == "+", 1, -1) *
-        (end(peaks[!na.idx]) - start(peF))
-    peD[pe.idx == dummyID] <- Inf # ensure that there is even no match if a seq with name "chrNA" exists
+    peD <- ifelse(strand(peF) == "+", 1, -1) * (pe_anchor - start(peF))
+    peD[pe.idx == dummyID] <- Inf
 
-    ## restore the old feature object
+    ## restore the original feature object
     features <- features.bak
 
-    pse <- data.frame(ps = psD, pe = peD)
+    ## Vectorized selection honoring biological upstream/downstream direction:
+    ## positive signed distance = peak is downstream of the feature TSS;
+    ## negative signed distance = peak is upstream of the feature TSS.
     if (ignoreUpstream) {
-        j <- rep(2, nrow(pse))
+        ps_valid <- is.finite(psD) & psD >= 0
+        pe_valid <- is.finite(peD) & peD >= 0
+        ps_cmp <- ifelse(ps_valid, abs(psD), Inf)
+        pe_cmp <- ifelse(pe_valid, abs(peD), Inf)
+        use_pe <- pe_cmp < ps_cmp | (!ps_valid & pe_valid)
+        idx <- ifelse(use_pe, pe.idx, ps.idx)
+        dd <- ifelse(use_pe, peD, psD)
+        drop_both <- !ps_valid & !pe_valid
+        idx[drop_both] <- NA_integer_
+        dd[drop_both] <- NA_real_
     } else if (ignoreDownstream) {
-        j <- rep(1, nrow(pse))
+        ps_valid <- is.finite(psD) & psD <= 0
+        pe_valid <- is.finite(peD) & peD <= 0
+        ps_cmp <- ifelse(ps_valid, abs(psD), Inf)
+        pe_cmp <- ifelse(pe_valid, abs(peD), Inf)
+        use_pe <- pe_cmp < ps_cmp | (!ps_valid & pe_valid)
+        idx <- ifelse(use_pe, pe.idx, ps.idx)
+        dd <- ifelse(use_pe, peD, psD)
+        drop_both <- !ps_valid & !pe_valid
+        idx[drop_both] <- NA_integer_
+        dd[drop_both] <- NA_real_
     } else {
-        j <- apply(pse, 1, function(i) which.min(abs(i)))
+        use_pe <- abs(peD) < abs(psD)
+        idx <- ifelse(use_pe, pe.idx, ps.idx)
+        dd <- ifelse(use_pe, peD, psD)
     }
 
-    ## index
-    idx <- ps.idx
-    idx[j == 2] <- pe.idx[j == 2]
-
-    ## distance
-    dd <- psD
-    dd[j == 2] <- peD[j == 2]
-
-    index <- distanceToTSS <- rep(NA, length(peaks))
+    index <- rep(NA_integer_, length(peaks))
+    distanceToTSS <- rep(NA_real_, length(peaks))
     distanceToTSS[!na.idx] <- dd
     index[!na.idx] <- idx
 
     if (!ignoreOverlap) {
-        ## hit <- findOverlaps(peaks, unstrand(features))
-
         if (overlap == "all") {
             hit <- overlap_hit
-            if (length(hit) != 0) {
+            if (length(hit) != 0L) {
                 qh <- queryHits(hit)
                 hit.idx <- getFirstHitIndex(qh)
                 hit <- hit[hit.idx]
@@ -130,21 +159,17 @@ getNearestFeatureIndicesAndDistances <- function(peaks, features,
                 featureIdx <- subjectHits(hit)
 
                 index[peakIdx] <- featureIdx
-                distance_both_end <- data.frame(
-                    start = start(peaks[peakIdx]) - start(features[featureIdx]),
-                    end = end(peaks[peakIdx]) - start(features[featureIdx])
+                distanceToTSS[peakIdx] <- .signed_peak_to_tss_distance(
+                    start(peaks[peakIdx]),
+                    end(peaks[peakIdx]),
+                    start(features[featureIdx]),
+                    as.character(strand(features[featureIdx]))
                 )
-                distance_idx <- apply(distance_both_end, 1, function(i) which.min(abs(i)))
-                distance_minimal <- distance_both_end[, 1]
-                distance_minimal[distance_idx == 2] <- distance_both_end[distance_idx == 2, 2]
-
-                distanceToTSS[peakIdx] <- distance_minimal * ifelse(strand(features[featureIdx]) == "+", 1, -1)
             }
         } else {
-            ## overlap == "TSS": find overlaps with TSS points (resized features of width 1, TSS sites only)
+            ## overlap == "TSS": find overlaps with TSS points (width 1)
             hit <- findOverlaps(peaks, overlapFeature(features, sameStrand))
-
-            if (length(hit) != 0) {
+            if (length(hit) != 0L) {
                 qh <- queryHits(hit)
                 hit.idx <- getFirstHitIndex(qh)
                 hit <- hit[hit.idx]
@@ -157,7 +182,7 @@ getNearestFeatureIndicesAndDistances <- function(peaks, features,
         }
     }
 
-    j <- is.na(distanceToTSS) | is.na(index)
+    j <- is.na(distanceToTSS) | is.na(index) | index == dummyID
 
     res <- list(
         index = index[!j],

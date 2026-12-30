@@ -57,12 +57,8 @@ seq2gene <- function(seq, tssRegion, flankDistance, TxDb, sameStrand = FALSE) {
     intronGenes <- if (is.list(introns)) introns$gene else character(0)
 
     genes <- c(exonGenes, intronGenes)
-    ## > head(genes)
-    ## [1] "uc001aed.3/126789"    "uc001aka.3/440556"    "uc001ako.3/49856"
-    ## [4] "uc001alg.3/100133612" "uc009vly.2/390992"    "uc001awv.2/79814"
-    genes <- gsub("\\w+\\.*\\d*/(\\d+)", "\\1", genes)
-    ## > head(genes)
-    ## [1] "126789"    "440556"    "49856"     "100133612" "390992"    "79814"
+    ## Strip optional "tx_name/" prefix across Entrez, Ensembl, TAIR, and custom IDs
+    genes <- sub("^.*/", "", as.character(genes))
 
     features <- getGene(TxDb, by = "gene")
     idx.dist <- getNearestFeatureIndicesAndDistances(seq, features, sameStrand = sameStrand)
